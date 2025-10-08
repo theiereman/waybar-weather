@@ -12,12 +12,12 @@ comes with a handy CLI.
 ### Initial Steps
 
 1. Obtain a valid API key from OpenWeatherMap (the free tier is enough)
-2. Change the `API_KEY` variable in the script to your API key
+2. Change the `API_KEY` constant in the script to the API key you obtained in the previous step or use `./weather.py set-api-key <YOUR_API_KEY>` to update it programmatically.
 3. Get the coordinates of the place you want to receive the data for by running
    `./weather.py geocoding <city[,state][,country]>` with an appropriate search
    term, e.g. `./weather.py geocoding London,CA` for London, Canada.
-4. Change the `LATITUDE` and `LONGITUDE` variables in the script to the values
-   received in the previous step
+4. Update the the `LATITUDE` and `LONGITUDE` constants in the script to the values
+   received in the previous step or use `./weather.py set-geocoding <city[,state][,country]>` to update it programmatically.
 
 ### CLI
 
