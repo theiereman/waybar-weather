@@ -56,6 +56,8 @@ def print_help():
     print()
     print('available subcommands:')
     print(' - \x1b[32mgeocoding\x1b[0m <city[,state][,country]> : search for city to get its coordinates')
+    print(' - \x1b[32mset-geocoding\x1b[0m <city[,state][,country]> : search and set coordinates in this script')
+    print(' - \x1b[32mset-api-key\x1b[0m <api_key>            : update the API key in this script')
     print(' - \x1b[32mcurrent\x1b[0m                            : print current weather information')
     print(' - \x1b[32mforecast[-daily]\x1b[0m                   : print forecast for the next ~5 days')
     print(' - \x1b[32mforecast-detail\x1b[0m                    : print detailed forecast in 3h intervals')
@@ -73,11 +75,24 @@ def make_request(call: str) -> list | dict:
     '''
     try:
         req = requests.get(f'https://api.openweathermap.org/{call}&appid={API_KEY}')
-        return req.json()
-    except:
-        print_error(f'failed to make request to `/{call}`')
+        
+        # check for HTTP errors
+        if req.status_code == 401:
+            print_error('invalid API key. get a valid key at https://openweathermap.org/')
+            quit(1)
+        elif req.status_code != 200:
+            print_error(f'API request failed with status code {req.status_code}')
+            quit(1)
+        
+        response = req.json()
+            
+        return response
+    except requests.exceptions.RequestException as e:
+        print_error(f'network error: {str(e)}')
         quit(1)
-
+    except Exception as e:
+        print_error(f'failed to make request to `/{call}`: {str(e)}')
+        quit(1)
 
 def get_wind_direction(deg: int) -> str:
     '''
@@ -135,6 +150,65 @@ def colorize(text: str, color: str) -> str:
     return f'<span foreground="{color}">{text}</span>'
 
 
+def update_api_key(new_api_key: str):
+    '''
+    update the API_KEY constant in this script file.
+
+    @param new_api_key: the new API key to set
+    '''
+    import os
+    
+    script_path = os.path.abspath(__file__)
+    
+    # read the current file content
+    with open(script_path, 'r', encoding='utf-8') as file:
+        content = file.read()
+    
+    # find and replace the API_KEY line
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if line.startswith('API_KEY = '):
+            lines[i] = f"API_KEY = '{new_api_key}'"
+            break
+    
+    # write the updated content back to the file
+    with open(script_path, 'w', encoding='utf-8') as file:
+        file.write('\n'.join(lines))
+    
+    print(f'API key updated successfully in {script_path}')
+
+
+def update_coordinates(latitude: float, longitude: float):
+    '''
+    update the LATITUDE and LONGITUDE constants in this script file.
+
+    @param latitude: the new latitude to set
+    @param longitude: the new longitude to set
+    '''
+    import os
+    
+    script_path = os.path.abspath(__file__)
+    
+    # read the current file content
+    with open(script_path, 'r', encoding='utf-8') as file:
+        content = file.read()
+    
+    # find and replace the coordinate lines
+    lines = content.split('\n')
+    for i, line in enumerate(lines):
+        if line.startswith('LATITUDE  = '):
+            lines[i] = f"LATITUDE  = {latitude}"
+        elif line.startswith('LONGITUDE = '):
+            lines[i] = f"LONGITUDE = {longitude}"
+    
+    # write the updated content back to the file
+    with open(script_path, 'w', encoding='utf-8') as file:
+        file.write('\n'.join(lines))
+    
+    print(f'Coordinates updated successfully in {script_path}')
+    print(f'Latitude: {latitude}, Longitude: {longitude}')
+
+
 def waybar_entry(label: str, content: str, indent: int = 2, label_width: int = 9):
     '''
     create an 'entry' for a waybar tooltip that consists of a label (printed in
@@ -156,16 +230,19 @@ def waybar_entry(label: str, content: str, indent: int = 2, label_width: int = 9
 
 ### GEOCODING ###
 
-def geocoding(search: str):
+def geocoding(search: str) -> tuple[float, float] | None:
     '''
     call openweathermap's geocoding api to find the coordinates of cities. can
     be used to find the values required for the `LATITUDE` and `LONGITUDE`
     constants within this script. the results are printed.
 
-    @param: search term in the format 'city[,state][,country]'
+    @param search: search term in the format 'city[,state][,country]'
+
+    @return: tuple of (latitude, longitude) if found, None otherwise
     '''
 
     res = make_request(f'geo/1.0/direct?q={search}&limit=5')
+    
     num_results = len(res)
 
     if (num_results == 0):
@@ -185,6 +262,23 @@ def geocoding(search: str):
                   f'({f"{state}, " if state else ""}{country})\x1b[0m:',
                   f'latitude = \x1b[35m{latitude}\x1b[0m,',
                   f'longitude = \x1b[35m{longitude}\x1b[0m')
+
+        # return the coordinates of the first result
+        return (res[0]['lat'], res[0]['lon'])
+            
+
+def set_geocoding(search: str):
+    '''
+    search for a city's coordinates and automatically update the LATITUDE and
+    LONGITUDE constants in this script file.
+
+    @param search: search term in the format 'city[,state][,country]'
+    '''
+    
+    coords = geocoding(search)
+    if coords is not None:
+        latitude, longitude = coords
+        update_coordinates(latitude, longitude)
 
 
 ### CURRENT WEATHER ###
@@ -499,13 +593,43 @@ def main():
         # geocoding
         if sys.argv[1] == 'geocoding':
             if len(sys.argv) == 3:
-                geocoding(sys.argv[2])
+                if API_KEY is None:
+                    print_error('API key not set. use `./weather.py set-api-key <key>` first')
+                else:
+                    geocoding(sys.argv[2])
             else:
                 print_error('expected argument `<city[,state][,country]>`')
                 print_help()
-        # constants not set
+        # set geocoding (search and update coordinates)
+        elif sys.argv[1] == 'set-geocoding':
+            if len(sys.argv) == 3:
+                if API_KEY is None:
+                    print_error('API key not set. use `./weather.py set-api-key <key>` first')
+                else:
+                    set_geocoding(sys.argv[2])
+            else:
+                print_error('expected argument `<city[,state][,country]>`')
+                print_help()
+        # set api key (always available)
+        elif sys.argv[1] == 'set-api-key':
+            if len(sys.argv) == 3:
+                update_api_key(sys.argv[2])
+            else:
+                print_error('expected argument `<api_key>`')
+                print_help()
+        # weather commands require both API key and coordinates
         elif API_KEY is None or LATITUDE is None or LONGITUDE is None:
-            print_error('please modify the constants within the script before use.')
+            missing = []
+            if API_KEY is None:
+                missing.append('API key')
+            if LATITUDE is None or LONGITUDE is None:
+                missing.append('coordinates')
+            
+            print_error(f'missing configuration: {", ".join(missing)}')
+            if API_KEY is None:
+                print_error('use `./weather.py set-api-key <key>` to set API key')
+            if LATITUDE is None or LONGITUDE is None:
+                print_error('use `./weather.py set-geocoding <city>` to set coordinates')
         # current weather
         elif sys.argv[1] == 'current':
             current_weather()
