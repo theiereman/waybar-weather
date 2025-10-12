@@ -40,6 +40,7 @@ def load_config() -> dict:
         "api_key": None,
         "latitude": None,
         "longitude": None,
+        "language": "en",
         "colors": {
             "gray": "#859289",
             "dark": "#5a6772",
@@ -94,6 +95,7 @@ CONFIG = load_config()
 API_KEY = CONFIG.get('api_key')
 LATITUDE = CONFIG.get('latitude')
 LONGITUDE = CONFIG.get('longitude')
+LANGUAGE = CONFIG.get('language', 'en')
 
 # waybar colors
 GRAY   = CONFIG['colors']['gray']
@@ -129,6 +131,8 @@ def print_help():
     print(' - \x1b[32mgeocoding\x1b[0m <city[,state][,country]> : search for city to get its coordinates')
     print(' - \x1b[32mset-geocoding\x1b[0m <city[,state][,country]> : search and set coordinates in this script')
     print(' - \x1b[32mset-api-key\x1b[0m <api_key>            : update the API key in the configuration')
+    print(' - \x1b[32mset-language\x1b[0m <language_code>     : set display language (e.g., fr, en, es)')
+    print(' - \x1b[32mlist-languages\x1b[0m                   : show all supported languages')
     print(' - \x1b[32mshow-config\x1b[0m                       : display current configuration')
     print(' - \x1b[32mcurrent\x1b[0m                            : print current weather information')
     print(' - \x1b[32mforecast[-daily]\x1b[0m                   : print forecast for the next ~5 days')
@@ -146,7 +150,14 @@ def make_request(call: str) -> list | dict:
     @return response of the api request as a list or dict
     '''
     try:
-        req = requests.get(f'https://api.openweathermap.org/{call}&appid={API_KEY}')
+        # add language parameter if not already present in the call
+        separator = '&' if '?' in call else '?'
+        if 'lang=' not in call:
+            call_with_lang = f'{call}{separator}lang={LANGUAGE}&appid={API_KEY}'
+        else:
+            call_with_lang = f'{call}&appid={API_KEY}'
+        
+        req = requests.get(f'https://api.openweathermap.org/{call_with_lang}')
         
         # check for HTTP errors
         if req.status_code == 401:
@@ -268,6 +279,80 @@ def update_coordinates(latitude: float, longitude: float):
     print(f'Latitude: {latitude}, Longitude: {longitude}')
 
 
+def update_language(new_language: str):
+    '''
+    update the language in the configuration file.
+
+    @param new_language: the new language code to set (e.g., 'fr', 'en', 'es')
+    '''
+    global LANGUAGE, CONFIG
+    
+    # validate language code
+    supported_languages = {
+        'af': 'Afrikaans', 'al': 'Albanian', 'ar': 'Arabic', 'az': 'Azerbaijani',
+        'bg': 'Bulgarian', 'ca': 'Catalan', 'cz': 'Czech', 'da': 'Danish',
+        'de': 'German', 'el': 'Greek', 'en': 'English', 'eu': 'Basque',
+        'fa': 'Persian (Farsi)', 'fi': 'Finnish', 'fr': 'French', 'gl': 'Galician',
+        'he': 'Hebrew', 'hi': 'Hindi', 'hr': 'Croatian', 'hu': 'Hungarian',
+        'id': 'Indonesian', 'it': 'Italian', 'ja': 'Japanese', 'kr': 'Korean',
+        'la': 'Latvian', 'lt': 'Lithuanian', 'mk': 'Macedonian', 'no': 'Norwegian',
+        'nl': 'Dutch', 'pl': 'Polish', 'pt': 'Portuguese', 'pt_br': 'Português Brasil',
+        'ro': 'Romanian', 'ru': 'Russian', 'sv': 'Swedish', 'sk': 'Slovak',
+        'sl': 'Slovenian', 'sp': 'Spanish', 'sr': 'Serbian', 'th': 'Thai',
+        'tr': 'Turkish', 'ua': 'Ukrainian', 'vi': 'Vietnamese', 'zh_cn': 'Chinese Simplified',
+        'zh_tw': 'Chinese Traditional', 'zu': 'Zulu'
+    }
+    
+    if new_language not in supported_languages:
+        print_error(f'unsupported language code: {new_language}')
+        print_error('use `./weather.py list-languages` to see supported languages')
+        return
+    
+    # ensure config is loaded (will create default if needed)
+    CONFIG = load_config()
+    
+    CONFIG['language'] = new_language
+    save_config(CONFIG)
+    
+    # update global variable for current session
+    LANGUAGE = new_language
+    
+    config_path = get_config_path()
+    print(f'Language updated successfully to {supported_languages[new_language]} ({new_language}) in {config_path}')
+
+
+def list_languages():
+    '''
+    display all supported languages for the OpenWeather API
+    '''
+    supported_languages = {
+        'af': 'Afrikaans', 'al': 'Albanian', 'ar': 'Arabic', 'az': 'Azerbaijani',
+        'bg': 'Bulgarian', 'ca': 'Catalan', 'cz': 'Czech', 'da': 'Danish',
+        'de': 'German', 'el': 'Greek', 'en': 'English', 'eu': 'Basque',
+        'fa': 'Persian (Farsi)', 'fi': 'Finnish', 'fr': 'French', 'gl': 'Galician',
+        'he': 'Hebrew', 'hi': 'Hindi', 'hr': 'Croatian', 'hu': 'Hungarian',
+        'id': 'Indonesian', 'it': 'Italian', 'ja': 'Japanese', 'kr': 'Korean',
+        'la': 'Latvian', 'lt': 'Lithuanian', 'mk': 'Macedonian', 'no': 'Norwegian',
+        'nl': 'Dutch', 'pl': 'Polish', 'pt': 'Portuguese', 'pt_br': 'Português Brasil',
+        'ro': 'Romanian', 'ru': 'Russian', 'sv': 'Swedish', 'sk': 'Slovak',
+        'sl': 'Slovenian', 'sp': 'Spanish', 'sr': 'Serbian', 'th': 'Thai',
+        'tr': 'Turkish', 'ua': 'Ukrainian', 'vi': 'Vietnamese', 'zh_cn': 'Chinese Simplified',
+        'zh_tw': 'Chinese Traditional', 'zu': 'Zulu'
+    }
+    
+    print('Supported languages for OpenWeather API:')
+    print()
+    
+    # group languages for better display
+    for code, name in sorted(supported_languages.items()):
+        current = " \x1b[32m(current)\x1b[0m" if code == LANGUAGE else ""
+        print(f'  \x1b[35m{code:6}\x1b[0m  {name}{current}')
+    
+    print()
+    print('Usage: \x1b[33m./weather.py set-language <language_code>\x1b[0m')
+    print('Example: \x1b[33m./weather.py set-language fr\x1b[0m')
+
+
 def show_config():
     '''
     display the current configuration
@@ -280,6 +365,7 @@ def show_config():
     print_entry('API key', f'\x1b[35m{API_KEY if API_KEY else "Not set"}\x1b[0m')
     print_entry('Latitude', f'\x1b[35m{LATITUDE if LATITUDE is not None else "Not set"}\x1b[0m')
     print_entry('Longitude', f'\x1b[35m{LONGITUDE if LONGITUDE is not None else "Not set"}\x1b[0m')
+    print_entry('Language', f'\x1b[35m{LANGUAGE}\x1b[0m')
     
     print()
     print('Colors:')
@@ -698,6 +784,16 @@ def main():
         # show configuration
         elif sys.argv[1] == 'show-config':
             show_config()
+        # set language
+        elif sys.argv[1] == 'set-language':
+            if len(sys.argv) == 3:
+                update_language(sys.argv[2])
+            else:
+                print_error('expected argument `<language_code>`')
+                print_help()
+        # list languages
+        elif sys.argv[1] == 'list-languages':
+            list_languages()
         # weather commands require both API key and coordinates
         elif API_KEY is None or LATITUDE is None or LONGITUDE is None:
             missing = []
