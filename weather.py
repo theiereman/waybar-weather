@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import os
 import requests
 import statistics
 import sys
@@ -14,25 +15,95 @@ import sys
 
 
 
-### CONSTANTS ###
+### CONFIGURATION ###
 
-# api key - get it at https://openweathermap.org/
-API_KEY = None
+def get_config_path() -> str:
+    '''
+    get the path to the configuration file.
 
-# latitude and longitude of the city you want to query
-# can be obtained through `./weather.py geocoding <city[,state,country]>`
-LATITUDE  = None
-LONGITUDE = None
+    @return path to config.json
+    '''
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(script_dir, 'config.json')
+
+
+def load_config() -> dict:
+    '''
+    load configuration from config.json file. creates a default config if file doesn't exist.
+
+    @return configuration dictionary
+    '''
+    config_path = get_config_path()
+    
+    # default configuration
+    default_config = {
+        "api_key": None,
+        "latitude": None,
+        "longitude": None,
+        "colors": {
+            "gray": "#859289",
+            "dark": "#5a6772",
+            "green": "#a7c080",
+            "yellow": "#dbbc7f",
+            "orange": "#e69875",
+            "red": "#e67e80",
+            "purple": "#d699b6",
+            "blue": "#7fbbb3"
+        }
+    }
+    
+    try:
+        with open(config_path, 'r', encoding='utf-8') as file:
+            config = json.load(file)
+            # merge with default config to ensure all keys exist
+            for key, value in default_config.items():
+                if key not in config:
+                    config[key] = value
+            return config
+    except FileNotFoundError:
+        # create default config file
+        save_config(default_config)
+        return default_config
+    except json.JSONDecodeError as e:
+        print_error(f'invalid JSON in config file: {str(e)}')
+        return default_config
+    except Exception as e:
+        print_error(f'error loading config file: {str(e)}')
+        return default_config
+
+
+def save_config(config: dict):
+    '''
+    save configuration to config.json file.
+
+    @param config: configuration dictionary to save
+    '''
+    config_path = get_config_path()
+    
+    try:
+        with open(config_path, 'w', encoding='utf-8') as file:
+            json.dump(config, file, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print_error(f'error saving config file: {str(e)}')
+
+
+# load configuration
+CONFIG = load_config()
+
+# extract configuration values for backward compatibility
+API_KEY = CONFIG.get('api_key')
+LATITUDE = CONFIG.get('latitude')
+LONGITUDE = CONFIG.get('longitude')
 
 # waybar colors
-GRAY   = '#859289'
-DARK   = '#5a6772'
-GREEN  = '#a7c080'
-YELLOW = '#dbbc7f'
-ORANGE = '#e69875'
-RED    = '#e67e80'
-PURPLE = '#d699b6'
-BLUE   = '#7fbbb3'
+GRAY   = CONFIG['colors']['gray']
+DARK   = CONFIG['colors']['dark']
+GREEN  = CONFIG['colors']['green']
+YELLOW = CONFIG['colors']['yellow']
+ORANGE = CONFIG['colors']['orange']
+RED    = CONFIG['colors']['red']
+PURPLE = CONFIG['colors']['purple']
+BLUE   = CONFIG['colors']['blue']
 
 
 
@@ -57,7 +128,8 @@ def print_help():
     print('available subcommands:')
     print(' - \x1b[32mgeocoding\x1b[0m <city[,state][,country]> : search for city to get its coordinates')
     print(' - \x1b[32mset-geocoding\x1b[0m <city[,state][,country]> : search and set coordinates in this script')
-    print(' - \x1b[32mset-api-key\x1b[0m <api_key>            : update the API key in this script')
+    print(' - \x1b[32mset-api-key\x1b[0m <api_key>            : update the API key in the configuration')
+    print(' - \x1b[32mshow-config\x1b[0m                       : display current configuration')
     print(' - \x1b[32mcurrent\x1b[0m                            : print current weather information')
     print(' - \x1b[32mforecast[-daily]\x1b[0m                   : print forecast for the next ~5 days')
     print(' - \x1b[32mforecast-detail\x1b[0m                    : print detailed forecast in 3h intervals')
@@ -152,61 +224,67 @@ def colorize(text: str, color: str) -> str:
 
 def update_api_key(new_api_key: str):
     '''
-    update the API_KEY constant in this script file.
+    update the API key in the configuration file.
 
     @param new_api_key: the new API key to set
     '''
-    import os
+    global API_KEY, CONFIG
     
-    script_path = os.path.abspath(__file__)
+    # ensure config is loaded (will create default if needed)
+    CONFIG = load_config()
     
-    # read the current file content
-    with open(script_path, 'r', encoding='utf-8') as file:
-        content = file.read()
+    CONFIG['api_key'] = new_api_key
+    save_config(CONFIG)
     
-    # find and replace the API_KEY line
-    lines = content.split('\n')
-    for i, line in enumerate(lines):
-        if line.startswith('API_KEY = '):
-            lines[i] = f"API_KEY = '{new_api_key}'"
-            break
+    # update global variable for current session
+    API_KEY = new_api_key
     
-    # write the updated content back to the file
-    with open(script_path, 'w', encoding='utf-8') as file:
-        file.write('\n'.join(lines))
-    
-    print(f'API key updated successfully in {script_path}')
+    config_path = get_config_path()
+    print(f'API key updated successfully in {config_path}')
 
 
 def update_coordinates(latitude: float, longitude: float):
     '''
-    update the LATITUDE and LONGITUDE constants in this script file.
+    update the coordinates in the configuration file.
 
     @param latitude: the new latitude to set
     @param longitude: the new longitude to set
     '''
-    import os
+    global LATITUDE, LONGITUDE, CONFIG
     
-    script_path = os.path.abspath(__file__)
+    # ensure config is loaded (will create default if needed)
+    CONFIG = load_config()
     
-    # read the current file content
-    with open(script_path, 'r', encoding='utf-8') as file:
-        content = file.read()
+    CONFIG['latitude'] = latitude
+    CONFIG['longitude'] = longitude
+    save_config(CONFIG)
     
-    # find and replace the coordinate lines
-    lines = content.split('\n')
-    for i, line in enumerate(lines):
-        if line.startswith('LATITUDE  = '):
-            lines[i] = f"LATITUDE  = {latitude}"
-        elif line.startswith('LONGITUDE = '):
-            lines[i] = f"LONGITUDE = {longitude}"
+    # update global variables for current session
+    LATITUDE = latitude
+    LONGITUDE = longitude
     
-    # write the updated content back to the file
-    with open(script_path, 'w', encoding='utf-8') as file:
-        file.write('\n'.join(lines))
-    
-    print(f'Coordinates updated successfully in {script_path}')
+    config_path = get_config_path()
+    print(f'Coordinates updated successfully in {config_path}')
     print(f'Latitude: {latitude}, Longitude: {longitude}')
+
+
+def show_config():
+    '''
+    display the current configuration
+    '''
+    config_path = get_config_path()
+    
+    print(f'Configuration file: \x1b[90m{config_path}\x1b[0m')
+    print()
+    
+    print_entry('API key', f'\x1b[35m{API_KEY if API_KEY else "Not set"}\x1b[0m')
+    print_entry('Latitude', f'\x1b[35m{LATITUDE if LATITUDE is not None else "Not set"}\x1b[0m')
+    print_entry('Longitude', f'\x1b[35m{LONGITUDE if LONGITUDE is not None else "Not set"}\x1b[0m')
+    
+    print()
+    print('Colors:')
+    for color_name, color_value in CONFIG['colors'].items():
+        print_entry(color_name, f'\x1b[90m{color_value}\x1b[0m', indent=2)
 
 
 def waybar_entry(label: str, content: str, indent: int = 2, label_width: int = 9):
@@ -617,6 +695,9 @@ def main():
             else:
                 print_error('expected argument `<api_key>`')
                 print_help()
+        # show configuration
+        elif sys.argv[1] == 'show-config':
+            show_config()
         # weather commands require both API key and coordinates
         elif API_KEY is None or LATITUDE is None or LONGITUDE is None:
             missing = []
